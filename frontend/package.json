@@ -11,6 +11,8 @@
   "dependencies": {
     "apexcharts": "^4.0.0",
     "ethers": "^6.15.0",
+    "lightweight": "^0.1.0",
+    "lightweight-charts": "^5.0.8",
     "react": "^18.3.1",
     "react-apexcharts": "^1.7.0",
     "react-dom": "^18.3.1"

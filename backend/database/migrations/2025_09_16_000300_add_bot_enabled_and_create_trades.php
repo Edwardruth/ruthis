@@ -26,8 +26,13 @@ return new class extends Migration
             $table->timestamp('closed_at')->nullable();
             $table->decimal('profit_loss', 18, 8)->nullable();
             $table->timestamps();
+            // Existing indexes
             $table->index(['user_id','asset']);
             $table->index(['closed_at']);
+            // New composite indexes for performance
+            $table->index(['user_id', 'opened_at'], 'trades_user_opened_idx');
+            $table->index(['user_id', 'closed_at'], 'trades_user_closed_idx');
+            $table->index(['user_id', 'asset', 'closed_at'], 'trades_user_asset_closed_idx');
         });
     }
 

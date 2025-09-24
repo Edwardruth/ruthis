@@ -16,6 +16,22 @@ Artisan::command('bots:run', function () {
     $this->info('Bots run complete');
 })->purpose('Run trading bots once');
 
+// Schedule bots to run every 30 seconds
+Artisan::command('bots:schedule', function () {
+    $this->info('Starting bot scheduler...');
+    
+    while (true) {
+        try {
+            RunBots::dispatchSync();
+            $this->info('Bots executed at ' . now());
+        } catch (\Exception $e) {
+            $this->error('Bot execution failed: ' . $e->getMessage());
+        }
+        
+        sleep(30); // Run every 30 seconds
+    }
+})->purpose('Schedule trading bots to run every 30 seconds');
+
 Artisan::command('user:create {email} {password} {name=User}', function (string $email, string $password, string $name) {
     $user = User::where('email', $email)->first();
     if ($user) {

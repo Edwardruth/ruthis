@@ -37,6 +37,7 @@ export default function CandlestickChart({ asset = "sBTC", trades = [] }) {
   const latestDataRef = useRef([]); // mutable copy of candles
   const wsRef = useRef(null);
   const lastUpdateRef = useRef(0); // throttling timestamp
+  const pausedRef = useRef(typeof document !== 'undefined' ? document.hidden : false);
 
   const symbol = mapAssetToSymbol(asset);
 
@@ -192,98 +193,134 @@ export default function CandlestickChart({ asset = "sBTC", trades = [] }) {
     };
   }, [symbol, interval, fetchKlines, updateChartSeries]);
 
+  // Pause/resume on tab visibility change to save resources
+  useEffect(() => {
+    const onVis = () => { pausedRef.current = document.hidden; };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
+
   // WebSocket / per-tick updates for 1m interval with FPS throttle (~25 FPS)
   useEffect(() => {
     if (wsRef.current) {
       try {
         wsRef.current.close();
-      } catch (e) {}
+      } catch (e) {
+        console.warn('Error closing WebSocket:', e);
+      }
       wsRef.current = null;
     }
 
-    if (!symbol || interval !== 1) {
+    if (!symbol || interval !== 1 || pausedRef.current) {
       return;
     }
 
     const streamName = `${symbol.toLowerCase()}@trade`;
     const url = `wss://stream.binance.com:9443/ws/${streamName}`;
-    const ws = new WebSocket(url);
-    wsRef.current = ws;
-
+    let ws = null;
     let rafId = null;
+    let isConnected = false;
 
-    ws.onmessage = (evt) => {
-      try {
-        const msg = JSON.parse(evt.data);
-        const price = Number(parseFloat(msg.p || msg.price).toFixed(6));
-        const ts = msg.T || msg.tradeTime || Date.now();
+    try {
+      ws = new WebSocket(url);
+      wsRef.current = ws;
 
-        const prev = latestDataRef.current;
-        if (!prev || prev.length === 0) return;
+      ws.onopen = () => {
+        isConnected = true;
+        console.log('WebSocket connected for', symbol);
+      };
 
-        const copy = prev.slice();
-        const last = copy[copy.length - 1];
-        const lastTs = last.x instanceof Date ? last.x.getTime() : new Date(last.x).getTime();
-        const minuteStart = Math.floor(ts / 60000) * 60000;
+      ws.onerror = (error) => {
+        console.warn('WebSocket error for', symbol, ':', error);
+        isConnected = false;
+      };
 
-        if (lastTs < minuteStart) {
-          // new minute: skip per-tick update (periodic loader will pick it up)
-          return;
-        }
+      ws.onclose = () => {
+        console.log('WebSocket closed for', symbol);
+        isConnected = false;
+      };
 
-        const open = last.y[0];
-        const prevHigh = last.y[1];
-        const prevLow = last.y[2];
-        const high = Math.max(prevHigh, price);
-        const low = Math.min(prevLow, price);
-        const close = price;
-        const newCandle = { x: new Date(ts), y: [open, high, low, close] };
-        copy[copy.length - 1] = newCandle;
-        latestDataRef.current = copy;
+      ws.onmessage = (evt) => {
+        if (pausedRef.current || !isConnected) return;
+        
+        try {
+          const msg = JSON.parse(evt.data);
+          const price = Number(parseFloat(msg.p || msg.price).toFixed(6));
+          const ts = msg.T || msg.tradeTime || Date.now();
 
-        // batch updates via requestAnimationFrame + throttle to target ~25 FPS
-        if (rafId) cancelAnimationFrame(rafId);
-        rafId = requestAnimationFrame(() => {
-          const now = performance.now();
-          const MIN_FRAME_MS = 40; // ~25 FPS (40ms)
-          if (now - lastUpdateRef.current < MIN_FRAME_MS) {
-            // skip this frame to keep CPU low on slow devices
+          const prev = latestDataRef.current;
+          if (!prev || prev.length === 0) return;
+
+          const copy = prev.slice();
+          const last = copy[copy.length - 1];
+          const lastTs = last.x instanceof Date ? last.x.getTime() : new Date(last.x).getTime();
+          const minuteStart = Math.floor(ts / 60000) * 60000;
+
+          if (lastTs < minuteStart) {
+            // new minute: skip per-tick update (periodic loader will pick it up)
             return;
           }
-          lastUpdateRef.current = now;
 
-          if (chartRef.current && chartRef.current.chart) {
-            try {
-              chartRef.current.chart.updateSeries([{ name: "Candles", data: copy }], true);
-            } catch (e) {
+          const open = last.y[0];
+          const prevHigh = last.y[1];
+          const prevLow = last.y[2];
+          const high = Math.max(prevHigh, price);
+          const low = Math.min(prevLow, price);
+          const close = price;
+          const newCandle = { x: new Date(ts), y: [open, high, low, close] };
+          copy[copy.length - 1] = newCandle;
+          latestDataRef.current = copy;
+
+          // batch updates via requestAnimationFrame + throttle to target ~25 FPS
+          if (rafId) cancelAnimationFrame(rafId);
+          rafId = requestAnimationFrame(() => {
+            const now = performance.now();
+            const MIN_FRAME_MS = 40; // ~25 FPS (40ms)
+            if (now - lastUpdateRef.current < MIN_FRAME_MS) {
+              // skip this frame to keep CPU low on slow devices
+              return;
+            }
+            lastUpdateRef.current = now;
+
+            if (chartRef.current && chartRef.current.chart) {
+              try {
+                chartRef.current.chart.updateSeries([{ name: "Candles", data: copy }], true);
+              } catch (e) {
+                console.warn('Error updating chart series:', e);
+                setSeriesState((s) => {
+                  const next = s.slice();
+                  next[0] = { ...next[0], data: copy };
+                  return next;
+                });
+              }
+            } else {
               setSeriesState((s) => {
                 const next = s.slice();
                 next[0] = { ...next[0], data: copy };
                 return next;
               });
             }
-          } else {
-            setSeriesState((s) => {
-              const next = s.slice();
-              next[0] = { ...next[0], data: copy };
-              return next;
-            });
-          }
-        });
-      } catch (e) {
-        // ignore malformed messages
-      }
-    };
-
-    ws.onopen = () => {};
-    ws.onerror = () => {};
-    ws.onclose = () => {};
+          });
+        } catch (e) {
+          console.warn('Error processing WebSocket message:', e);
+        }
+      };
+    } catch (e) {
+      console.error('Error creating WebSocket connection:', e);
+    }
 
     return () => {
-      if (rafId) cancelAnimationFrame(rafId);
-      try {
-        ws.close();
-      } catch (e) {}
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (ws) {
+        try {
+          ws.close();
+        } catch (e) {
+          console.warn('Error closing WebSocket during cleanup:', e);
+        }
+      }
       wsRef.current = null;
     };
   }, [symbol, interval]);

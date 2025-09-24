@@ -1,4 +1,6 @@
 // small, dependency-free indicator helpers and strategy evaluators
+// import { sentriSignal } from './AdvancedSentriV2.jsx';
+
 export function sma(values, period) {
   if (!values || values.length < period) return null;
   const slice = values.slice(-period);
@@ -120,15 +122,17 @@ export function runStrategy(bot, prices) {
     case "parabolic_sar":
       return parabolicSarSignal(prices, bot.params || {});
     case "hybrid": {
-      // Majority voting among four signals
+      // Majority voting among five signals (including SENTRI spoofing detection)
       const s1 = emaCrossoverSignal(prices, { fast: 9, slow: 20, threshold: bot.params?.threshold || 0.002 });
       const s2 = rsiSignal(prices, { period: 14, oversold: 30, overbought: 70 });
       const s3 = fractalBreakoutSignal(prices, { window: 5 });
       const s4 = parabolicSarSignal(prices, { step: 0.02, max: 0.2 });
-      const votes = [s1, s2, s3, s4];
+      // const s5 = sentriSignal(prices, bot.params?.sentri || {});
+      const s5 = 0; // Placeholder for sentriSignal
+      const votes = [s1, s2, s3, s4, s5];
       const sum = votes.reduce((a, b) => a + (b > 0 ? 1 : b < 0 ? -1 : 0), 0);
-      if (sum > 1) return 1; // at least 2 buys
-      if (sum < -1) return -1; // at least 2 sells
+      if (sum > 2) return 1; // at least 3 buys (increased threshold for 5 signals)
+      if (sum < -2) return -1; // at least 3 sells (increased threshold for 5 signals)
       // Tiebreaker: recent momentum direction
       if (prices && prices.length >= 2) {
         const d = prices[prices.length - 1] - prices[prices.length - 2];

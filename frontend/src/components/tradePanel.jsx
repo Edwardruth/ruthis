@@ -23,6 +23,7 @@ export default function TradePanel({ asset, balanceCash = 0, equity = null, onTr
   const [limitPrice, setLimitPrice] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pending, setPending] = useState(null); // { type, amount, price }
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const leverage = 100;
 
@@ -61,12 +62,17 @@ export default function TradePanel({ asset, balanceCash = 0, equity = null, onTr
     setConfirmOpen(true);
   };
 
-  const confirmTrade = () => {
-    if (!pending) return;
+  const confirmTrade = async () => {
+    if (!pending || isSubmitting) return;
     const { type, amount: amt, price } = pending;
-    onTrade(type, amt, price, { source: "QuickTrade", leverage, orderType });
-    setConfirmOpen(false);
-    setPending(null);
+    try {
+      setIsSubmitting(true);
+      await onTrade(type, amt, price, { source: "QuickTrade", leverage, orderType });
+      setConfirmOpen(false);
+      setPending(null);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -136,7 +142,7 @@ export default function TradePanel({ asset, balanceCash = 0, equity = null, onTr
       <ConfirmModal
         open={confirmOpen}
         title={pending ? `${pending.type} ${asset}` : "Confirm Order"}
-        confirmLabel="Execute"
+        confirmLabel={isSubmitting ? "Executing..." : "Execute"}
         onConfirm={confirmTrade}
         onCancel={() => { setConfirmOpen(false); setPending(null); }}
       >

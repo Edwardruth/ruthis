@@ -106,66 +106,131 @@ export default function TradingViewChart({ asset = "sBTC", trades = [] }) {
   const [priceChange, setPriceChange] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
-  const lastPriceRef = useRef(null);
+  const [chartKey, setChartKey] = useState(0);
+
   const widgetRef = useRef(null);
+  const wrapperRef = useRef(null);
+  const widgetNodeRef = useRef(null); // <-- dedicated child node for TradingView
 
   const config = MARKET_CONFIG[asset];
 
+  // Force remount when asset changes
   useEffect(() => {
+    setChartKey(prev => prev + 1);
+  }, [asset]);
+
+  // Initialize TradingView widget (attaches to the child div rendered in JSX)
+  useEffect(() => {
+    let isMounted = true;
     setIsLoading(true);
     setError(null);
 
-    // Remove existing widget if any
-    if (widgetRef.current) {
-      widgetRef.current.remove();
-      widgetRef.current = null;
+    const containerId = `tradingview_widget_${asset}_${chartKey}`;
+
+    const initializeWidget = () => {
+      if (!isMounted || !widgetNodeRef.current) return;
+
+      try {
+        if (window.TradingView && typeof window.TradingView.widget === "function") {
+          // If there's an existing widget object, try to remove it cleanly first
+          if (widgetRef.current && typeof widgetRef.current.remove === "function") {
+            try {
+              widgetRef.current.remove();
+            } catch (e) {
+              console.warn("Error removing previous TradingView widget (ignored):", e);
+            }
+            widgetRef.current = null;
+          }
+
+          // Ensure the target div has the id expected by the widget
+          widgetNodeRef.current.id = containerId;
+
+          // Create the widget (TradingView will render inside the div React owns)
+          widgetRef.current = new window.TradingView.widget({
+            autosize: true,
+            symbol: config.tradingViewSymbol,
+            interval: "5",
+            timezone: "Etc/UTC",
+            theme: "dark",
+            style: "1",
+            locale: "en",
+            toolbar_bg: "#1e293b",
+            enable_publishing: false,
+            allow_symbol_change: true,
+            container_id: containerId,
+            studies: [],
+            drawings_access: { type: 'black', tools: [ { name: 'Trend Line' } ] }
+          });
+
+          if (isMounted) {
+            setIsLoading(false);
+            setError(null);
+          }
+        } else {
+          if (isMounted) {
+            setError("Failed to load TradingView widget");
+            setIsLoading(false);
+          }
+        }
+      } catch (e) {
+        console.error("Error initializing TradingView widget:", e);
+        if (isMounted) {
+          setError("Failed to initialize TradingView widget");
+          setIsLoading(false);
+        }
+      }
+    };
+
+    // Load script only if necessary
+    if (window.TradingView) {
+      // small delay so TradingView has time to act reliably
+      setTimeout(initializeWidget, 200);
+    } else {
+      if (!document.querySelector('script[src="https://s3.tradingview.com/tv.js"]')) {
+        const script = document.createElement("script");
+        script.src = "https://s3.tradingview.com/tv.js";
+        script.async = true;
+        script.onload = () => {
+          if (isMounted) setTimeout(initializeWidget, 200);
+        };
+        script.onerror = () => {
+          if (isMounted) {
+            setError("Failed to load TradingView widget script");
+            setIsLoading(false);
+          }
+        };
+        try {
+          document.head.appendChild(script);
+        } catch (e) {
+          console.error("Error appending script:", e);
+          if (isMounted) {
+            setError("Failed to load chart script");
+            setIsLoading(false);
+          }
+        }
+      } else {
+        setTimeout(initializeWidget, 200);
+      }
     }
 
-    // Load TradingView widget script
-    const script = document.createElement("script");
-    script.src = "https://s3.tradingview.com/tv.js";
-    script.async = true;
-    script.onload = () => {
-      if (window.TradingView) {
-        widgetRef.current = new window.TradingView.widget({
-          autosize: true,
-          symbol: config.tradingViewSymbol,
-          interval: "5",
-          timezone: "Etc/UTC",
-          theme: "dark",
-          style: "1",
-          locale: "en",
-          toolbar_bg: "#1e293b",
-          enable_publishing: false,
-          allow_symbol_change: true,
-          container_id: "tradingview_chart_container"
-        });
-        setIsLoading(false);
-      } else {
-        setError("Failed to load TradingView widget");
-        setIsLoading(false);
-      }
-    };
-    script.onerror = () => {
-      setError("Failed to load TradingView widget script");
-      setIsLoading(false);
-    };
-    document.head.appendChild(script);
-
-    // Cleanup on unmount
+    // cleanup for this effect: remove widget (but do NOT imperatively remove DOM nodes React owns)
     return () => {
+      isMounted = false;
       if (widgetRef.current) {
-        widgetRef.current.remove();
+        try {
+          if (typeof widgetRef.current.remove === "function") {
+            widgetRef.current.remove();
+          }
+        } catch (e) {
+          // swallow errors - they can arise if the widget already removed/mutated DOM
+          console.warn("Error removing TradingView widget during cleanup (ignored):", e);
+        }
         widgetRef.current = null;
       }
-      // Safe removal of script element with null checks
-      if (script && script.parentNode) {
-        script.parentNode.removeChild(script);
-      }
     };
-  }, [asset, config.tradingViewSymbol]);
+  }, [asset, config.tradingViewSymbol, chartKey]);
 
-  // Market status update
+  // Market status updater
   useEffect(() => {
     const updateStatus = () => {
       const status = getMarketStatus(asset);
@@ -176,6 +241,27 @@ export default function TradingViewChart({ asset = "sBTC", trades = [] }) {
     return () => clearInterval(interval);
   }, [asset]);
 
+  // Full unmount cleanup: ensure widget removed but avoid DOM manipulations
+  useEffect(() => {
+    return () => {
+      if (widgetRef.current) {
+        try {
+          if (typeof widgetRef.current.remove === "function") {
+            widgetRef.current.remove();
+          }
+        } catch (e) {
+          console.warn("Error removing TradingView widget on unmount (ignored):", e);
+        }
+        widgetRef.current = null;
+      }
+    };
+  }, []);
+
+  // Create TradingView-like markers using a simple overlay since native marks API is not public.
+  const markers = (trades || [])
+    .filter((t) => t && t.asset === asset && (t.type === 'BUY' || t.type === 'SELL' || t.type === 'CLOSE'))
+    .slice(0, 20);
+
   return (
     <div
       style={{
@@ -184,6 +270,7 @@ export default function TradingViewChart({ asset = "sBTC", trades = [] }) {
         borderRadius: 8,
         border: "1px solid #1e293b"
       }}
+      ref={wrapperRef}
     >
       {/* Header */}
       <div
@@ -266,25 +353,65 @@ export default function TradingViewChart({ asset = "sBTC", trades = [] }) {
         </div>
       </div>
 
-      {/* TradingView Chart Container */}
+      {/* TradingView Chart Container */
+      }
       <div
-        id="tradingview_chart_container"
         style={{
           height: 400,
           borderRadius: 6,
           border: "1px solid #374151",
-          background: "#1e293b"
+          background: "#1e293b",
+          position: "relative",
+          overflow: "hidden"
         }}
       >
+        {/* This child div is created by React and is the only node TradingView should render into.
+            Do NOT imperatively append/remove DOM nodes inside this container. */}
+        <div
+          id={`tradingview_widget_${asset}_${chartKey}`}
+          ref={widgetNodeRef}
+          style={{ width: "100%", height: "100%" }}
+        />
+
+        {/* Lightweight trade markers panel (right-top) */}
+        {!isLoading && !error && markers.length > 0 && (
+          <div
+            style={{
+              position: 'absolute',
+              top: 8,
+              right: 8,
+              background: 'rgba(2,6,12,0.6)',
+              border: '1px solid #334155',
+              borderRadius: 6,
+              padding: '6px 8px',
+              maxHeight: 140,
+              overflowY: 'auto',
+              fontSize: 12,
+              color: '#cbd5e1'
+            }}
+          >
+            {markers.map((m, i) => (
+              <div key={i} className={m.ts && (Date.now() - m.ts < 3000) ? 'marker-animate' : ''} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '2px 0', transition: 'transform 200ms ease, opacity 200ms ease' }}>
+                <div style={{ width: 6, height: 6, borderRadius: 9999, background: m.type === 'BUY' ? '#10b981' : m.type === 'SELL' ? '#ef4444' : '#eab308' }} />
+                <div style={{ fontWeight: 700, color: m.type === 'BUY' ? '#10b981' : m.type === 'SELL' ? '#ef4444' : '#eab308' }}>{m.type}</div>
+                <div className="mono">{typeof m.price === 'number' ? m.price.toFixed(2) : m.price ?? ''}</div>
+                <div style={{ opacity: 0.7 }}>{m.time || ''}</div>
+              </div>
+            ))}
+          </div>
+        )}
+
         {isLoading && (
           <div
             style={{
-              height: "100%",
+              position: "absolute",
+              inset: 0,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
               color: "#94a3b8",
-              fontSize: "1.1rem"
+              fontSize: "1.1rem",
+              background: "rgba(7, 10, 12, 0.35)"
             }}
           >
             <div style={{ fontSize: "2rem", marginBottom: "0.5rem" }}>⏳</div>
@@ -294,6 +421,11 @@ export default function TradingViewChart({ asset = "sBTC", trades = [] }) {
         {error && (
           <div
             style={{
+              position: "absolute",
+              inset: 0,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
               padding: "1rem",
               background: "#7f1d1d",
               borderRadius: 8,
@@ -301,28 +433,27 @@ export default function TradingViewChart({ asset = "sBTC", trades = [] }) {
               color: "#fca5a5"
             }}
           >
-            <h3 style={{ color: "#ef4444", margin: 0 }}>Chart Error</h3>
-            <p>{error}</p>
-            <button
-              onClick={() => {
-                setError(null);
-                setIsLoading(true);
-                // Retry loading widget by resetting asset
-                setTimeout(() => {
-                  setIsLoading(false);
-                }, 1000);
-              }}
-              style={{
-                background: "#ef4444",
-                color: "white",
-                border: "none",
-                padding: "0.5rem 1rem",
-                borderRadius: 4,
-                cursor: "pointer"
-              }}
-            >
-              Retry
-            </button>
+            <div style={{ textAlign: "center" }}>
+              <h3 style={{ color: "#ef4444", margin: 0 }}>Chart Error</h3>
+              <p>{error}</p>
+              <button
+                onClick={() => {
+                  setError(null);
+                  setIsLoading(true);
+                  setChartKey(prev => prev + 1);
+                }}
+                style={{
+                  background: "#ef4444",
+                  color: "white",
+                  border: "none",
+                  padding: "0.5rem 1rem",
+                  borderRadius: 4,
+                  cursor: "pointer"
+                }}
+              >
+                Retry
+              </button>
+            </div>
           </div>
         )}
       </div>

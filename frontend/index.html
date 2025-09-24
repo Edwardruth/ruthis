@@ -122,6 +122,11 @@
     </div>
   </div>
 
+  <!-- Configure API base URL for frontend (fallback if Vite env not set) -->
+  <script>
+    window.__API_BASE = window.__API_BASE || 'http://localhost:8000/api';
+  </script>
+
   <!-- Vite entrypoint (React) -->
   <script type="module">
     // if file protocol, show overlay and stop attempting to import scripts (prevents cryptic CORS errors)

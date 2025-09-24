@@ -270,6 +270,113 @@
             </main>
         </div>
 
+        <!-- Fast Buy/Sell Panel (inline, no build step needed) -->
+        <div class="w-full lg:max-w-4xl max-w-[335px] mt-4">
+            <div class="bg-white dark:bg-[#161615] border border-[#e3e3e0] dark:border-[#3E3E3A] rounded-sm p-6 shadow-[0px_0px_1px_0px_rgba(0,0,0,0.03),0px_1px_2px_0px_rgba(0,0,0,0.06)]">
+                <h2 class="text-sm font-medium mb-4 dark:text-[#EDEDEC]">Quick Trade</h2>
+                <div class="flex gap-3 items-end flex-wrap">
+                    <label class="text-[13px] dark:text-[#A1A09A]">
+                        <span>Symbol</span>
+                        <input id="qt-symbol" value="BTCUSDT" class="block mt-1 border border-[#e3e3e0] dark:border-[#3E3E3A] rounded-sm px-2 py-1 bg-white dark:bg-[#161615] text-[#1b1b18] dark:text-[#EDEDEC]" />
+                    </label>
+                    <label class="text-[13px] dark:text-[#A1A09A]">
+                        <span>Qty</span>
+                        <input id="qt-qty" value="0.01" type="number" step="0.0001" class="block mt-1 border border-[#e3e3e0] dark:border-[#3E3E3A] rounded-sm px-2 py-1 bg-white dark:bg-[#161615] text-[#1b1b18] dark:text-[#EDEDEC]" />
+                    </label>
+                    <div class="flex gap-2">
+                        <button id="qt-buy" class="px-4 py-1.5 bg-[#1b1b18] text-white rounded-sm text-sm hover:bg-black disabled:opacity-50">Buy</button>
+                        <button id="qt-sell" class="px-4 py-1.5 bg-[#f53003] text-white rounded-sm text-sm hover:bg-[#FF4433] disabled:opacity-50">Sell</button>
+                    </div>
+                    <div id="qt-status" class="text-[13px] dark:text-[#A1A09A]"></div>
+                </div>
+            </div>
+        </div>
+
+        <script>
+        (function(){
+            const $ = (id) => document.getElementById(id);
+            const buyBtn = $('qt-buy');
+            const sellBtn = $('qt-sell');
+            const qtyInput = $('qt-qty');
+            const symInput = $('qt-symbol');
+            const statusEl = $('qt-status');
+
+            let inFlight = false;
+            let lastClickTs = 0;
+
+            async function placeOrder(side) {
+                const now = Date.now();
+                if (inFlight || (now - lastClickTs) < 300) return; // simple throttle
+                lastClickTs = now;
+                const symbol = symInput.value.trim() || 'BTCUSDT';
+                const qty = Number(qtyInput.value || '0.01');
+                if (!qty || qty <= 0) {
+                    statusEl.textContent = 'Enter a valid quantity';
+                    return;
+                }
+                inFlight = true;
+                buyBtn.disabled = true; sellBtn.disabled = true;
+                const ctrl = new AbortController();
+                const timeout = setTimeout(() => ctrl.abort(), 4000);
+
+                // Optimistic UI
+                statusEl.textContent = `${side}… sending`;
+                try {
+                    const url = side === 'BUY' ? '/api/orders/market/buy' : '/api/orders/market/sell';
+                    const res = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ symbol, qty }),
+                        signal: ctrl.signal
+                    });
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    statusEl.textContent = `${side} accepted (202)`;
+                } catch (e) {
+                    statusEl.textContent = `Failed: ${e?.message || e}`;
+                } finally {
+                    clearTimeout(timeout);
+                    inFlight = false;
+                    buyBtn.disabled = false; sellBtn.disabled = false;
+                }
+            }
+
+            buyBtn?.addEventListener('click', () => placeOrder('BUY'));
+            sellBtn?.addEventListener('click', () => placeOrder('SELL'));
+        })();
+        </script>
+
+        <!-- Trade History (polls Node /history) -->
+        <div class="w-full lg:max-w-4xl max-w-[335px] mt-4">
+            <div class="bg-white dark:bg-[#161615] border border-[#e3e3e0] dark:border-[#3E3E3A] rounded-sm p-6 shadow-[0px_0px_1px_0px_rgba(0,0,0,0.03),0px_1px_2px_0px_rgba(0,0,0,0.06)]">
+                <h2 class="text-sm font-medium mb-4 dark:text-[#EDEDEC]">Recent Trade History</h2>
+                <ul id="th-list" class="text-[13px] dark:text-[#A1A09A]"></ul>
+            </div>
+        </div>
+        <script>
+        (function(){
+            const list = document.getElementById('th-list');
+            async function load() {
+                try {
+                    const res = await fetch('/api/history?limit=10', { cache: 'no-store' });
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    const data = await res.json();
+                    const items = Array.isArray(data.items) ? data.items : [];
+                    list.innerHTML = items.map((i) => {
+                        const t = new Date(i.ts || Date.now()).toLocaleTimeString();
+                        const type = i.type || (i.orders ? 'open_many' : 'event');
+                        const side = i.orders?.[0]?.side || i.params?.side || '';
+                        const count = i.orders?.length || 0;
+                        return `<li>${t} • ${type} ${side} ${count ? `(${count})` : ''} <span style="opacity:.6">${i.source||''}</span></li>`;
+                    }).join('');
+                } catch (e) {
+                    // ignore, keep old list
+                }
+            }
+            load();
+            setInterval(load, 2000);
+        })();
+        </script>
+
         @if (Route::has('login'))
             <div class="h-14.5 hidden lg:block"></div>
         @endif

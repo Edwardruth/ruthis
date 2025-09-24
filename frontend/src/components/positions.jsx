@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import ConfirmModal from "./confirmModal.jsx";
 
 /**
@@ -12,8 +12,9 @@ import ConfirmModal from "./confirmModal.jsx";
  * Adds confirmation modal and small UI polish.
  */
 
-function PositionsPanelInner({ positions = {}, currentPrices = {}, onClosePosition }) {
+function PositionsPanelInner({ positions = {}, currentPrices = {}, onClosePosition, onCloseAll, closingIds = new Set(), isClosingAll = false }) {
   const [confirm, setConfirm] = useState({ open: false, asset: null, posId: null });
+  const [closeAllConfirm, setCloseAllConfirm] = useState({ open: false });
   const [activeTab, setActiveTab] = useState("all");
 
   const assets = Object.keys(positions);
@@ -59,6 +60,18 @@ function PositionsPanelInner({ positions = {}, currentPrices = {}, onClosePositi
     setConfirm({ open: false, asset: null, posId: null });
   };
 
+  const doCloseAll = () => {
+    if (!closeAllConfirm.open) return;
+    onCloseAll();
+    setCloseAllConfirm({ open: false });
+  };
+
+  const openCloseAllConfirm = () => {
+    const totalPositions = Object.keys(positions).reduce((s, a) => s + (positions[a] || []).length, 0);
+    if (totalPositions === 0) return;
+    setCloseAllConfirm({ open: true });
+  };
+
   const renderPosition = (pos, asset) => {
     const price = currentPrices[asset] ?? pos.entryPrice;
     const notional = pos.amount * pos.entryPrice;
@@ -73,7 +86,7 @@ function PositionsPanelInner({ positions = {}, currentPrices = {}, onClosePositi
             <div style={{ fontSize: 12, color: "var(--muted)" }}>{pos.side}</div>
           </div>
           <div style={{ fontSize: 13, color: "var(--muted)", marginTop: 6 }}>
-            Amount: <span className="mono">{pos.amount}</span> � Entry: <span className="mono">{pos.entryPrice}</span>
+            Amount: <span className="mono">{pos.amount}</span> · Entry: <span className="mono">{pos.entryPrice}</span>
           </div>
           <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 6 }}>Opened: <span className="mono">{pos.openedAt}</span></div>
         </div>
@@ -84,14 +97,16 @@ function PositionsPanelInner({ positions = {}, currentPrices = {}, onClosePositi
           </div>
           <div style={{ fontSize: 13, color: "var(--muted)", marginTop: 6 }}>Margin: <span className="mono">{Number(margin.toFixed(8))}</span></div>
           <div style={{ marginTop: 8, display: "flex", justifyContent: "flex-end", gap: 8 }}>
-            <button className="btn small ghost" onClick={() => openCloseConfirm(asset, pos)}>Close</button>
+            <button className="btn small ghost" disabled={closingIds.has(pos.id)} onClick={() => openCloseConfirm(asset, pos)}>
+              {closingIds.has(pos.id) ? (<span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><span className="spinner tiny" /> Closing...</span>) : 'Close'}
+            </button>
           </div>
         </div>
       </div>
     );
   };
 
-  const filteredPositions = getFilteredPositions();
+  const filteredPositions = useMemo(() => getFilteredPositions(), [positions, currentPrices, activeTab, assets.join(',')]);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -131,8 +146,20 @@ function PositionsPanelInner({ positions = {}, currentPrices = {}, onClosePositi
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
         <div style={{ fontWeight: 800 }}>Open Positions</div>
-        <div style={{ fontSize: 13, color: "var(--muted)" }}>
-          {filteredPositions.length === 0 ? "No positions" : `${filteredPositions.length} ${activeTab === "all" ? "total" : activeTab}`}
+        <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+          <div style={{ fontSize: 13, color: "var(--muted)" }}>
+            {filteredPositions.length === 0 ? "No positions" : `${filteredPositions.length} ${activeTab === "all" ? "total" : activeTab}`}
+          </div>
+          {Object.keys(positions).reduce((s, a) => s + (positions[a] || []).length, 0) > 0 && (
+            <button 
+              className="btn small danger" 
+              onClick={openCloseAllConfirm}
+              disabled={isClosingAll}
+              style={{ fontSize: 12, padding: "4px 8px" }}
+            >
+              {isClosingAll ? (<span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><span className="spinner tiny" /> Closing All...</span>) : 'Close All'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -157,6 +184,21 @@ function PositionsPanelInner({ positions = {}, currentPrices = {}, onClosePositi
           <div>
             <div style={{ marginBottom: 8 }}>Close position on <strong>{confirm.asset}</strong></div>
             <div style={{ color: "var(--muted)" }}>This will realize PnL and return margin + PnL to your cash balance.</div>
+          </div>
+        )}
+      </ConfirmModal>
+
+      <ConfirmModal
+        open={closeAllConfirm.open}
+        title="Close All Positions?"
+        confirmLabel="Close All Positions"
+        onConfirm={doCloseAll}
+        onCancel={() => setCloseAllConfirm({ open: false })}
+      >
+        {closeAllConfirm.open && (
+          <div>
+            <div style={{ marginBottom: 8 }}>Close <strong>{Object.keys(positions).reduce((s, a) => s + (positions[a] || []).length, 0)}</strong> open positions</div>
+            <div style={{ color: "var(--muted)" }}>This will realize all PnL and return all margins + PnL to your cash balance.</div>
           </div>
         )}
       </ConfirmModal>

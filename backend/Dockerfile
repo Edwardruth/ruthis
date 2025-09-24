@@ -29,6 +29,9 @@ RUN if [ -f composer.json ]; then composer install --no-interaction --prefer-dis
 RUN mkdir -p storage bootstrap/cache || true \
   && chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache || true
 
+# Copy PHP-FPM configuration
+COPY docker/php-fpm/php-fpm.conf /usr/local/etc/php-fpm.d/www.conf
+
 EXPOSE 9000
 
 CMD ["php-fpm"]

@@ -6,11 +6,11 @@ return [
 
 	'allowed_methods' => ['*'],
 
-	'allowed_origins' => [env('FRONTEND_URL', 'http://localhost:5173'), env('APP_URL', 'http://localhost:8080')],
+	'allowed_origins' => ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:5174', 'http://127.0.0.1:5174'],
 
 	'allowed_origins_patterns' => [],
 
-	'allowed_headers' => ['Content-Type', 'X-Requested-With', 'Accept', 'Origin', 'Authorization'],
+	'allowed_headers' => ['*'],
 
 	'exposed_headers' => [],
 

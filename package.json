@@ -12,7 +12,10 @@
     "setup": "npm run install:all && cd backend && cp .env.example .env && php artisan key:generate && php artisan migrate",
     "test": "cd frontend && npm run test",
     "lint": "cd frontend && npm run lint",
-    "format": "cd frontend && npm run format"
+    "format": "cd frontend && npm run format",
+    "order:dev": "npm --prefix backend run order:dev",
+    "order:dev:pretty": "npm --prefix backend run order:dev:pretty",
+    "order:start": "npm --prefix backend run order:start"
   },
   "keywords": [
     "trading",

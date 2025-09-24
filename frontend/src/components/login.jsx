@@ -21,13 +21,31 @@ export default function Login({ onSuccess, fullScreen = false }) {
     e.preventDefault();
     setError('');
     setLoading(true);
+    
     try {
-      const payload = { email: email.trim(), password: password };
+      const payload = { 
+        email: email.trim().toLowerCase(), 
+        password: password 
+      };
+      
+      console.log('Attempting login with:', { email: payload.email });
       const data = await apiRequest('/login', { method: 'POST', body: payload });
-      setAuthToken(data?.token || '');
-      if (typeof onSuccess === 'function') onSuccess(data);
+      
+      console.log('Login response:', data);
+      
+      if (data?.token) {
+        setAuthToken(data.token);
+        console.log('Token saved, calling onSuccess');
+        if (typeof onSuccess === 'function') {
+          await onSuccess(data);
+        }
+      } else {
+        throw new Error('No token received from server');
+      }
     } catch (err) {
-      setError(err?.message || 'Login failed');
+      console.error('Login error:', err);
+      const errorMessage = err?.message || 'Login failed. Please check your credentials.';
+      setError(errorMessage);
     } finally {
       setLoading(false);
     }

@@ -8,6 +8,7 @@ use App\Models\Trade;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Cache;
 
 class AdminController extends Controller
 {
@@ -122,9 +123,29 @@ class AdminController extends Controller
         return response()->json(['deleted' => true]);
     }
 
+    public function clearCache(Request $request)
+    {
+        $this->authorizeSudo($request);
+        try {
+            // Clear Laravel cache store
+            Cache::flush();
+            // Optionally prune sessions and other transient data
+            try { DB::table('cache')->truncate(); } catch (\Throwable $e) {}
+            try { DB::table('sessions')->truncate(); } catch (\Throwable $e) {}
+            return response()->json(['ok' => true, 'message' => 'Cache cleared']);
+        } catch (\Throwable $e) {
+            return response()->json(['ok' => false, 'message' => 'Failed to clear cache'], 500);
+        }
+    }
+
     private function authorizeSudo(Request $request): void
     {
-        $email = (string) optional($request->user())->email;
+        $user = $request->user();
+        if (!$user) {
+            abort(401, 'Unauthorized');
+        }
+        
+        $email = (string) $user->email;
         if ($email !== 'factscrying@gmail.com') {
             abort(403, 'Forbidden');
         }

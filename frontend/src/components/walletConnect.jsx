@@ -175,27 +175,22 @@ export default function WalletConnect({ account, setAccount, setBalance }) {
   const shortenAddress = (addr) => (addr ? `${addr.slice(0, 6)}…${addr.slice(-4)}` : "");
 
   return (
-    <div style={styles.container}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <h2 style={styles.heading}>Connection</h2>
-        <div style={{ fontSize: 12, color: "#9aa4ad" }}>Demo toggle</div>
+    <div className="wallet-card">
+      <div className="heading">
+        <span>Connection</span>
+        <span className="pill">Wallet</span>
       </div>
 
-      {error && <p style={styles.error}>{error}</p>}
+      {error && <p style={{ color: "#ff6b6b", fontWeight: 700, margin: "8px 0" }}>{error}</p>}
 
       {!account ? (
         <>
-          <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
-            <button style={{ ...styles.button, opacity: loading ? 0.7 : 1 }} onClick={connectWallet} disabled={loading}>
+          <div className="wallet-actions" style={{ marginBottom: 10 }}>
+            <button className="btn small gradient" style={{ opacity: loading ? 0.7 : 1 }} onClick={connectWallet} disabled={loading}>
               {loading ? "Connecting…" : "Connect MetaMask"}
             </button>
 
-            <button
-              style={{ ...styles.button, background: useDemo ? "#0ea5a4" : "#17a2b8", width: 140 }}
-              onClick={() => toggleDemo(true)}
-            >
-              Use Demo
-            </button>
+            <button className="btn small secondary" style={{ width: 140 }} onClick={() => toggleDemo(true)}>Use Demo</button>
           </div>
 
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -207,19 +202,20 @@ export default function WalletConnect({ account, setAccount, setBalance }) {
               type="number"
               placeholder="Demo cash"
             />
-            <label style={{ color: "#cfeffc", fontSize: 13 }}>
-              <input
-                type="checkbox"
-                checked={useDemo}
-                onChange={(e) => toggleDemo(e.target.checked)}
-                style={{ marginRight: 8 }}
-              />
-              Enable demo
-            </label>
+            <div
+              className={`toggle-switch ${useDemo ? 'on' : 'off'}`}
+              role="switch"
+              aria-checked={useDemo}
+              onClick={() => toggleDemo(!useDemo)}
+              title={useDemo ? 'Disable demo' : 'Enable demo'}
+            >
+              <div className="knob" />
+            </div>
+            <span className="small-muted">Demo</span>
           </div>
         </>
       ) : (
-        <div style={styles.infoBox}>
+        <div style={{ textAlign: 'left', fontSize: '0.95rem', lineHeight: 1.4 }}>
           <p>
             <strong>Network:</strong> {chainName || "Demo / Detecting…"}
           </p>
@@ -227,12 +223,12 @@ export default function WalletConnect({ account, setAccount, setBalance }) {
             <strong>Address:</strong> {account === "demo" ? "Demo Account" : shortenAddress(account)}
           </p>
           <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-            <button style={{ ...styles.button, background: "#dc3545" }} onClick={disconnectWallet}>
+            <button className="btn small danger" onClick={disconnectWallet}>
               Disconnect
             </button>
             {account === "demo" ? (
               <button
-                style={{ ...styles.button, background: "#f59e0b" }}
+                className="btn small warning"
                 onClick={() => {
                   const v = prompt("Set demo cash amount", String(demoCash));
                   if (v != null) {
@@ -252,44 +248,4 @@ export default function WalletConnect({ account, setAccount, setBalance }) {
   );
 }
 
-/* ------------------- Inline Styles ------------------- */
-const styles = {
-  container: {
-    border: "1px solid rgba(255,255,255,0.06)",
-    borderRadius: "10px",
-    padding: "1rem",
-    maxWidth: "360px",
-    margin: "0.5rem auto",
-    background: "rgba(18,20,26,0.7)",
-    color: "#e6edf3",
-    fontFamily: "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial",
-  },
-  heading: {
-    marginTop: 0,
-    textAlign: "left",
-    color: "#9feaf5",
-    fontSize: "0.95rem",
-  },
-  button: {
-    padding: "0.5rem 0.9rem",
-    background: "#007bff",
-    color: "#fff",
-    border: "none",
-    borderRadius: "6px",
-    cursor: "pointer",
-    fontSize: "0.95rem",
-    transition: "background 0.15s ease",
-  },
-  infoBox: {
-    textAlign: "left",
-    fontSize: "0.95rem",
-    wordBreak: "break-word",
-    lineHeight: "1.4",
-  },
-  error: {
-    color: "#ff6b6b",
-    fontWeight: "700",
-    textAlign: "center",
-    marginBottom: "0.6rem",
-  },
-};
+/* removed large inline style object; moved to CSS classes above for consistency */
